@@ -2,7 +2,7 @@
 // page and its files as they were last loaded, so that the app opens even when the network is slow or gone, but it
 // always asks the network first: a new version on Cloudflare is used as soon as it is there. The live data (/api/)
 // and other sites (photos, flags) are left alone: never kept, never answered from the copy.
-const CACHE = 'tiny-zrh-v1'
+const CACHE = 'tiny-zrh-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => {
