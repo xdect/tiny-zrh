@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="icon" href="data:,">
+<title>Tiny ZRH</title>
+<script>
+// What is live, asked for before anything else loads (public/app.js takes it as its first answer): on a model just
+// woken, the first aircraft appear a delay after it first asks the feeds, so the sooner it is asked the better. Not
+// when baking the tiles (?bake=1), which must not wake the feeds.
+// (When it came is kept: public/app.js sets its clock by it, and drops an answer kept too long by a hidden tab.)
+if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive = fetch('/api/live', { cache: 'no-store' }).then((r) => ((window.firstLiveAt = Date.now()), r), (e) => ((window.firstLiveAt = Date.now()), e))
+</script>
+<style>
+	:root {
+		--paper: rgb(255 255 255 / 0.9); --ink: #1d2733; --soft: #66727f; --line: rgb(20 30 45 / 0.1);
+		--accent: #1f6feb; --good: #1f9d55; --bad: #d64545; --chip: #eef1f5;
+	}
+	body.night { --paper: rgb(20 27 42 / 0.88); --ink: #e9eef6; --soft: #9aa7b8; --line: rgb(255 255 255 / 0.12); --chip: rgb(255 255 255 / 0.1); --accent: #6aa5ff; }
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #d5dcc0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+	/* The map is not text: nothing on it is selected, and a long press brings up no Copy bubble (iOS). */
+	#stage { position: fixed; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+	#stage.dragging { cursor: grabbing; }
+	#stage.pointing { cursor: pointer; }
+	canvas { position: absolute; display: block; }
+	#grain { position: absolute; inset: 0; pointer-events: none; }
+	#base, #over { transform-origin: 50% 50%; will-change: transform; }
+	#live, #models, #tiles { inset: 0; width: 100%; height: 100%; }
+	#models { pointer-events: none; }
+	.card { position: fixed; background: var(--paper); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgb(15 25 40 / 0.12); }
+	[hidden] { display: none !important; }
+	/* The panel: a title with the time drawn, a welcome, the live line, the weather, three buttons, and rows that open. */
+	#hud { top: 12px; left: 12px; width: 300px; padding: 12px 14px; max-height: calc(100vh - 44px); overflow: auto; }
+	h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; display: flex; justify-content: space-between; align-items: baseline; flex: 1; }
+	h1 { white-space: nowrap; }
+	#brand { flex: 1; }
+	#watchers { display: flex; align-items: center; gap: 4px; color: var(--soft); font-size: 11px; font-weight: 500; white-space: nowrap; line-height: 1.3; margin-top: 2px; }
+	#watchers svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; }
+	@media (max-width: 355px) { #watchers { font-size: 10px; gap: 2px; } }
+	#hud-bar { display: flex; align-items: center; gap: 8px; }
+	/* Tiny ZRH: the panel folds to its title bar (and the next landing) everywhere, by its chevron or a click on the bar. */
+	#hud-bar { cursor: pointer; }
+	#hud-bar .chev { display: block; color: var(--soft); font-size: 16px; line-height: 1; transition: transform 0.2s; padding: 2px 2px 2px 6px; }
+	#hud.open #hud-bar .chev { transform: rotate(180deg); }
+	#hud:not(.open) #hud-body > :not(.trouble):not(.wait):not(.sr):not(#spot-line) { display: none; }
+	#hud:not(.open) #hud-body > #spot-line:not([hidden]) { display: block; }
+	/* The aircraft card folds to its face: no photo, no details. */
+	#card .mini { position: absolute; top: 6px; right: 34px; border: 0; background: none; font-size: 18px; line-height: 1; padding: 2px 6px; color: var(--soft); cursor: pointer; }
+	#card.folded #photo, #card.folded #more-d { display: none; }
+	/* On a computer the card's sections are always out (each folds on its own); on a phone the sheet is pulled up. */
+	@media (min-width: 721px) { #more-d > summary { display: none; } #more-d { border-top: 0; margin-top: 6px; } }
+	.lead { margin: 6px 0 8px; }
+	.line { margin: 0 0 3px; }
+	.soft { color: var(--soft); }
+	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	.trouble { margin: 6px 0 0; padding: 4px 8px; border-radius: 8px; background: rgb(214 69 69 / 0.12); color: var(--bad); font-weight: 550; }
+	.buttons { display: flex; gap: 6px; margin: 10px 0 4px; }
+	button { font: inherit; color: var(--ink); background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+	button:hover, button.on { border-color: var(--accent); color: var(--accent); }
+	.buttons button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 4px 4px; font-size: 11px; }
+	.buttons svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+	.fold { border-top: 1px solid var(--line); }
+	.fold > summary { cursor: pointer; padding: 6px 0; font-weight: 550; list-style: none; display: flex; justify-content: space-between; }
+	.fold > summary::-webkit-details-marker { display: none; }
+	.fold > summary::after { content: "+"; color: var(--soft); font-weight: 400; }
+	.fold[open] > summary::after { content: "–"; }
+	.fold p { margin: 0 0 6px; }
+	.row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid var(--line); }
+	.row b { font-weight: 550; text-align: right; overflow-wrap: anywhere; }
+	.row span { color: var(--soft); white-space: nowrap; }
+	.feeds { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0; color: var(--soft); font-size: 12px; }
+	.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b8c0ca; margin-right: 5px; }
+	.dot.ok { background: var(--good); } .dot.bad { background: var(--bad); }
+	.metar { font: 11px ui-monospace, monospace; color: var(--soft); overflow-wrap: anywhere; }
+	#credit-full { font-size: 12px; color: var(--soft); padding-bottom: 6px; }
+	#credit-full a, #credit a, #about a { color: inherit; }
+	/* The flight card: the airline's colour down its edge, the route as its largest line, Follow, and Details folded. */
+	#card { top: 12px; right: 12px; width: 340px; padding: 12px 14px 8px 18px; max-height: calc(100vh - 44px); overflow: auto; }
+	#card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; border-radius: 12px 0 0 12px; background: var(--stripe, #6f7f95); }
+	#card .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 20px; line-height: 1; padding: 2px 6px; color: var(--soft); }
+	#grip { display: none; }
+	.who { font-weight: 550; color: var(--soft); padding-right: 24px; }
+	.route { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; margin: 1px 0 6px; padding-right: 18px; }
+	/* With no route, what is not known sits under the headline, smaller. */
+	.sub { color: var(--soft); font-weight: 550; margin: -4px 0 6px; }
+	.doing { margin-bottom: 4px; }
+	.plane, .nums, .journey, .arrived { color: var(--soft); }
+	.nums { font-variant-numeric: tabular-nums; color: var(--ink); }
+	#follow { display: block; width: 100%; margin: 10px 0 6px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: #fff; }
+	#follow.on { background: var(--chip); color: var(--accent); }
+	.note { color: var(--soft); font-size: 12px; margin: 6px 0 4px; }
+	#toast { left: 50%; bottom: 40px; transform: translateX(-50%); padding: 8px 14px; font-weight: 550; }
+	#board { display: flex; flex-direction: column; max-height: 45vh; margin: 0 -14px; }
+	#board .tabs { display: flex; border-bottom: 1px solid var(--line); }
+	#board .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 6px; font-weight: 550; color: var(--soft); border-bottom: 2px solid transparent; }
+	#board .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+	#rows { overflow: auto; }
+	.flight { display: grid; grid-template-columns: 40px 58px 1fr auto; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--line); align-items: baseline; font-size: 12px; }
+	.flight.live { cursor: pointer; } .flight.live:hover { background: var(--chip); }
+	.flight .t { font-variant-numeric: tabular-nums; font-weight: 550; }
+	.flight .s { color: var(--soft); text-align: right; }
+	.flight .c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.flight .n::after { content: "●"; color: transparent; margin-left: 4px; font-size: 9px; }
+	.flight.live .n::after { color: var(--good); }
+	#credit { position: fixed; left: 12px; bottom: 8px; font-size: 11px; color: var(--soft); background: var(--paper); padding: 2px 8px; border-radius: 6px; }
+	#intro { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #b9c2cf; transition: opacity 0.9s ease; }
+	#intro.gone { opacity: 0; pointer-events: none; }
+	#intro .sky { position: absolute; inset: -50%; background:
+		radial-gradient(ellipse 22% 14% at 20% 30%, #f3f5f8 0 40%, transparent 70%),
+		radial-gradient(ellipse 26% 16% at 70% 22%, #eef1f5 0 40%, transparent 70%),
+		radial-gradient(ellipse 30% 18% at 45% 62%, #f6f7f9 0 40%, transparent 70%),
+		radial-gradient(ellipse 24% 15% at 85% 70%, #e8ecf1 0 40%, transparent 70%),
+		radial-gradient(ellipse 20% 13% at 10% 80%, #edf0f4 0 40%, transparent 70%),
+		linear-gradient(#aeb8c6, #c9d0da); animation: drift 14s linear infinite; }
+	@keyframes drift { from { transform: translate(0, 0) } to { transform: translate(-12%, 18%) } }
+	#intro .plane { position: absolute; left: 50%; top: 42%; width: 150px; margin: -50px 0 0 -75px; transform: rotate(18deg); animation: bob 3.2s ease-in-out infinite; filter: drop-shadow(30px 60px 6px rgb(30 40 60 / 0.25)); }
+	@keyframes bob { 50% { transform: rotate(18deg) translate(0, -8px) } }
+	#intro .label { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; font-size: 22px; font-weight: 650; color: #1d2733; }
+	#intro .label span { display: block; font-size: 13px; font-weight: 500; color: #4a5664; margin-top: 2px; }
+	#intro .label i { display: block; font-style: normal; font-size: 12px; color: #5d6876; margin-top: 10px; }
+	@media (prefers-reduced-motion: reduce) { #intro .sky, #intro .plane { animation: none; } }
+	#msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 15px; color: var(--ink); }
+	@media (max-width: 720px) {
+		/* On a phone the map comes first: the panel is a title bar that opens, the card a sheet from the bottom showing
+		   its face, pulled up for Details. Closed, neither covers more than a third of the map. */
+		#hud { left: 8px; right: 8px; top: 8px; width: auto; padding: 8px 12px; max-height: 70vh; }
+		#card { top: auto; left: 0; right: 0; bottom: 22px; width: auto; max-height: 33vh; border-radius: 14px 14px 0 0; padding-top: 14px; }
+		#card:not(.up) #photo { display: none; }
+		#card .mini { display: none; }
+		#card.up { max-height: 75vh; }
+		#card::before { border-radius: 14px 0 0 0; }
+		#grip { display: block; position: absolute; left: 0; right: 0; top: 0; height: 22px; touch-action: none; cursor: grab; }
+		#grip::after { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line); }
+		#card:not(.up) #more-d { display: none; }
+		#more-d > summary { display: none; }
+		#follow { margin: 8px 0 4px; }
+		#toast { bottom: 30px; }
+		#credit { left: 0; right: 0; bottom: 0; border-radius: 0; font-size: 10px; text-align: center; }
+	}
+	/* The compact button keeps the status available when the welcome card is dismissed. */
+	#hud:has(#flight-status[aria-expanded="true"]) .wait { display: none; }
+	#hud:has(#flight-status[aria-expanded="true"]) #trouble { display: none; }
+	#hud.open:has(#flight-status[aria-expanded="true"]) #trouble:not([hidden]) { display: block; }
+	#clock { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--soft); font-size: 12px; }
+	#flight-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 5px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	#flight-status::before { content: ""; width: 7px; height: 7px; background: #d58a1b; border-radius: 50%; }
+	#flight-status[data-mode="live"]::before { background: var(--good); }
+	#flight-status[data-mode="retry"]::before { background: var(--bad); }
+	#visit { bottom: calc(36px + env(safe-area-inset-bottom)); width: min(390px, 100% - 24px); left: 50%; transform: translateX(-50%); padding: 17px 18px; max-height: calc(100dvh - 120px); overflow: auto; }
+	.visit-heading { display: flex; align-items: center; gap: 10px; padding-right: 24px; min-height: 26px; }
+	#visit-title { margin: 0; font-size: 17px; line-height: 1.2; letter-spacing: -0.02em; }
+	#visit-time { font-size: 24px; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.025em; color: var(--accent); }
+	#visit-detail { margin: 7px 0 13px; text-wrap: pretty; }
+	#visit-progress { display: block; width: 100%; height: 4px; border: 0; margin: 10px 0; appearance: none; background: var(--line); border-radius: 8px; overflow: hidden; }
+	#visit-progress::-webkit-progress-bar { background: transparent; }
+	#visit-progress::-webkit-progress-value { background: var(--accent); }
+	#visit-progress::-moz-progress-bar { background: var(--accent); }
+	#visit-close { position: absolute; right: 4px; top: 7px; background: transparent; border: 0; width: 40px; height: 40px; padding: 0; font-size: 22px; }
+	#visit-places { display: flex; gap: 7px; flex-wrap: wrap; }
+	#visit-places button, #visit-show { flex: auto; padding: 9px 7px; font-weight: 600; min-height: 40px; }
+	#visit-show { width: 100%; background: #185dc5; color: white; }
+	#visit-show:hover { background: #104da9; }
+	#intro .label { padding: 0 14px; }
+	#intro .label i { color: #37485d; font-size: 13px; }
+	#card:not([hidden]) ~ #visit, #toast:not([hidden]) ~ #visit { display: none; }
+	@media (min-width: 721px) and (max-width: 1040px) {
+		#visit { left: auto; right: 12px; transform: none; width: min(380px, 100% - 340px); }
+	}
+	@media (max-width: 720px) {
+		#hud.open ~ #visit { display: none; }
+		#visit { bottom: calc(29px + env(safe-area-inset-bottom)); }
+		#hud-bar { gap: 6px; }
+	}
+	@media (max-width: 355px) {
+		#clock { font-size: 10px; }
+		#visit { padding: 15px 12px; }
+		#visit-title { font-size: 15px; }
+		#visit-time { font-size: 19px; }
+	}
+	@media (max-height: 480px) {
+		#visit { padding: 10px 14px; }
+		#visit-close { top: 3px; }
+		#visit-detail { margin: 4px 0 7px; }
+		#intro .label { bottom: 5%; }
+	}
+	@media (prefers-reduced-motion: reduce) { #intro { transition: none; } }
+
+	/* Tiny ZRH's side panel (sidebar.js): stacked cards, each with a header, help mark and fold. */
+	#hud { width: 330px; }
+	.pcard { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); overflow: hidden; }
+	.pcard.fold { border-top: 1px solid var(--line); }
+	.pcard > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-size: 13px; }
+	.pcard > summary::-webkit-details-marker { display: none; }
+	.pcard.fold > summary::after { content: none; }
+	.pcard > summary b { font-weight: 650; }
+	.sp { flex: 1; }
+	.pc-right { color: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+	.help { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1px solid var(--soft); border-radius: 50%; color: var(--soft); font-size: 10px; cursor: help; }
+	.pc-chev { width: 8px; height: 8px; border-right: 2px solid var(--soft); border-bottom: 2px solid var(--soft); transform: rotate(45deg); margin: 0 2px 3px 6px; transition: transform 0.15s; }
+	.pcard[open] > summary .pc-chev { transform: rotate(-135deg); margin-bottom: -3px; }
+	.pcard > div, .pcard > button { background: var(--paper); }
+	.pc-body { padding: 8px 10px; border-top: 1px solid var(--line); }
+	.pcard > div#about, .pcard > div#credit-full, .pcard > div#privacy { padding: 8px 10px; border-top: 1px solid var(--line); }
+	.pc-tabs { display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+	.pc-tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 6px 2px; font-weight: 550; font-size: 12px; color: var(--soft); border-bottom: 2px solid transparent; }
+	.pc-tabs button.on { color: var(--ink); border-bottom-color: #f5b400; }
+	.pc-sort { padding: 5px 10px; font-size: 10px; color: var(--soft); letter-spacing: 0.04em; }
+	.pc-sort select { font-size: 11px; border: 0; background: none; color: var(--ink); }
+	.pc-list { max-height: 260px; overflow: auto; padding: 4px 6px; }
+	.pc-row { margin: 4px 0; padding: 6px 8px; border-radius: 8px; background: var(--chip); cursor: pointer; border: 1px solid transparent; }
+	.pc-row:hover { border-color: var(--accent); }
+	.pc-row .r1 { display: flex; align-items: center; gap: 6px; }
+	.pc-row .r1 b { font-size: 13px; }
+	.pc-row .r2 { color: var(--soft); font-size: 12px; margin-top: 2px; }
+	.type { background: #1f6feb; color: #fff; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 5px; }
+	.code { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 10px; color: var(--soft); }
+	.state { margin-left: auto; font-size: 9px; font-weight: 700; border-radius: 4px; padding: 1px 5px; letter-spacing: 0.03em; }
+	.s-landing { background: #2e7dd7; color: #fff; } .s-takeoff { background: #1f9d55; color: #fff; } .s-taxi { background: #f5b400; color: #1d2733; } .s-parked { background: var(--line); color: var(--soft); }
+	.live { background: #f5b400; color: #1d2733; font-size: 9px; font-weight: 800; border-radius: 4px; padding: 1px 5px; }
+	.pc-row .live + b { margin-left: 0; }
+	.star, .del { border: 0; background: none; padding: 0 2px; color: var(--soft); font-size: 14px; line-height: 1; }
+	.star.on { color: #f5b400; }
+	.del { margin-left: auto; }
+	.pc-empty { color: var(--soft); font-size: 12px; padding: 8px 6px; }
+	.pc-add { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--accent); padding: 7px; font-size: 12px; }
+	.pc-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+	.pc-table th { text-align: left; font-size: 10px; letter-spacing: 0.05em; color: var(--soft); font-weight: 650; padding: 2px 0; }
+	.pc-table th + th, .pc-table td + td { text-align: right; }
+	.pc-table td { padding: 2px 0; }
+	.pc-table .tot td { border-top: 1px solid var(--line); color: var(--soft); font-weight: 650; padding-top: 4px; }
+	.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+	.dot.ok { background: var(--good); } .dot.bad { background: var(--bad); }
+	#f-q { width: 100%; box-sizing: border-box; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip); color: var(--ink); }
+	.f-label { font-size: 10px; letter-spacing: 0.05em; color: var(--soft); margin: 8px 0 4px; text-transform: uppercase; }
+	.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+	.chips button { padding: 2px 8px; font-size: 11px; border-radius: 12px; }
+	#f-airline { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip); color: var(--ink); }
+	.f-check { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; font-size: 12px; }
+	.f-reset { width: 100%; margin-top: 4px; font-size: 12px; }
+	/* Tiny ZRH: the board (split-flap look), the spotter hints and the one-line hint under the status. */
+	.fids { width: 100%; border-collapse: collapse; background: #0b1424; color: #ffd21f; font: 600 11px/1.25 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.02em; }
+	.fids th { color: #8da2c0; font-weight: 600; font-size: 9.5px; text-align: left; padding: 6px 6px 4px; border-bottom: 1px solid #22314a; }
+	.fids td { padding: 4px 6px; border-bottom: 1px solid #16233a; white-space: nowrap; max-width: 92px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+	.fids tr:hover td { background: #13213a; }
+	.fids tr.done td { color: #c9a52a; opacity: 0.75; }
+	.fids tr.big td:nth-child(2)::after { content: " ★"; color: #ff9d3a; }
+	.spot { padding: 6px 2px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; cursor: pointer; }
+	.spot:last-child { border-bottom: 0; }
+	.spot::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: #3a86ff; vertical-align: 1px; }
+	.spot.s-dep::before { background: #2bb673; }
+	.spot.s-wide::before { background: #ff9d3a; }
+	.spot.s-rare::before { background: #e0457b; }
+	.spot.s-special::before { background: #9b59ff; }
+	#spot-line { font-size: 12px; color: var(--soft); margin: 4px 0 0; }
+	#spot-line b { color: var(--ink); }
+	#version { color: var(--soft); font-size: 11px; }
+	/* Tiny ZRH: the aircraft card's photo and its Flightradar24-like details (acinfo.js). */
+	#photo:empty { display: none; }
+	.ac-photo { display: block; position: relative; margin: -2px 0 10px; border-radius: 10px; overflow: hidden; background: #dfe3e8; aspect-ratio: 16 / 9; }
+	.ac-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.ac-photo span { position: absolute; left: 0; bottom: 0; padding: 3px 8px; font-size: 10.5px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.55)); width: 100%; box-sizing: border-box; }
+	.ac-sec { margin: 0 0 8px; }
+	.ac-sec:first-child { margin-top: 2px; }
+	.ac-grid.pc-body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 10px; }
+	.flag { width: 20px; height: 15px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; box-shadow: 0 0 0 1px var(--line); }
+	.ac-cell { min-width: 0; }
+	.ac-cell.wide { grid-column: 1 / -1; }
+	.ac-cell span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--soft); }
+	.ac-cell b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+	.ac-cell small, .ac-visit small { color: var(--soft); font-weight: 400; }
+	.ac-visit { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+	.ac-visit span { color: var(--soft); }
+	.na { color: var(--soft); font-weight: 400; }
+	.day-chart { width: 100%; height: auto; display: block; color: var(--ink); margin: 4px 0 6px; }
+	.day-legend { display: flex; gap: 12px; font-size: 11px; color: var(--soft); }
+	.day-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+	.spot-notify { padding: 0 10px 8px; font-size: 11px; color: var(--soft); }
+	@media (max-width: 720px) {
+		/* Tiny ZRH on a phone: the open panel never takes more than about half the screen and scrolls inside; closed,
+		   it still shows the next landing; an aircraft opened from the panel folds the panel away. */
+		#hud { max-height: 55vh; overflow-y: auto; overscroll-behavior: contain; }
+		#spot-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.pcard > summary { padding: 10px; }
+		.fids { font-size: 10.5px; }
+		.fids td { max-width: 74px; }
+		.buttons button { min-height: 38px; }
+	}
+	/* Tiny ZRH: slim, rounded scrollbars in the panel's own colours, with no arrows: faint until the pointer is over
+	   the panel, stronger over the bar itself and while it is held. */
+	:root { --thumb: rgb(20 30 45 / 0.2); --thumb-hover: rgb(20 30 45 / 0.38); }
+	body.night { --thumb: rgb(255 255 255 / 0.18); --thumb-hover: rgb(255 255 255 / 0.36); }
+	:is(#hud, #card, #visit, #rows, .pc-list) { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+	:is(#hud, #card, #visit, #rows, .pc-list):hover { scrollbar-color: var(--thumb) transparent; }
+	@media (hover: none) { :is(#hud, #card, #visit, #rows, .pc-list) { scrollbar-color: var(--thumb) transparent; } }
+	/* (Browsers without scrollbar-color: Safari.) */
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+	:is(#hud, #card, #visit, #rows, .pc-list):hover::-webkit-scrollbar-thumb { background-color: var(--thumb); }
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-thumb:hover { background-color: var(--thumb-hover); }
+	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-thumb:active { background-color: var(--soft); }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="base"></canvas><canvas id="tiles"></canvas><canvas id="over"></canvas><canvas id="models"></canvas><div id="grain"></div><canvas id="live"></canvas></div>
+
+<div id="hud" class="card">
+	<header id="hud-bar"><div id="brand"><h1>Tiny ZRH</h1>
+		<span id="watchers" hidden title="Estimated from visible tabs in the past minute, including this one">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3.5 3.5 0 0 1 0 7M18 14q4 1 4 6"/></svg>
+			<span id="watcher-count"></span>
+		</span></div><button id="flight-status" aria-controls="visit" aria-expanded="false" title="Flight status">Connecting</button><span id="clock"></span><span class="chev" aria-hidden="true">▾</span></header>
+	<div id="hud-body">
+		<p id="welcome" class="lead">A small live model of Zurich airport. The aircraft are real. Click one to see where it’s going.</p>
+		<p id="live-line" class="line"></p>
+		<p id="spot-line" hidden></p>
+		<p id="wx" class="line soft" hidden></p>
+		<p id="trouble" class="trouble" hidden></p>
+		<p id="say" class="sr" aria-live="polite"></p>
+		<div class="buttons">
+			<button id="b-labels" title="Show every aircraft’s name (L)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="9" rx="4.5"/><path d="M10 13v3.5"/></svg>Labels</button>
+			<button id="b-flip" title="Look from the other side (R)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 9.5A6 6 0 1 0 14.2 14"/><path d="M16.5 4.5v5h-5"/></svg>Turn</button>
+			<button id="b-home" title="Show the whole airfield (H)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg>Reset</button>
+		</div>
+		<div id="side-cards"></div>
+		<details id="d-data" class="fold pcard"><summary><b>About the data</b><i class="sp"></i><span class="pc-chev"></span></summary><div id="about"></div>
+			<div id="privacy" hidden>
+				<label><input type="checkbox" id="count-visits"> Share anonymous visit counts</label>
+				<p>The watching count estimates visible tabs in the last minute. Each visible tab checks in once per minute. We count views, country, referral category, screen size group, load times, actions, errors and time until you leave. We keep totals for up to seven days. Your browser remembers today’s date to estimate daily browsers and saves your choice. No tracking ID. Changes take full effect on reload.</p>
+			</div></details>
+		<details id="d-credits" class="fold pcard"><summary><b>Credits</b><i class="sp"></i><span class="pc-chev"></span></summary>
+			<div id="credit-full">
+				<p>Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>
+				<br>Ground: SWISSIMAGE © <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a><span id="credit-data">
+				<br>Positions <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> contributors, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>; <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>; <a href="https://airplanes.live" target="_blank" rel="noopener">airplanes.live</a>
+				<br>Routes and aircraft <a href="https://github.com/vradarserver/standing-data" target="_blank" rel="noopener">VRS standing data</a>, routes also <a href="https://www.adsbdb.com/" target="_blank" rel="noopener">adsbdb</a>
+				<br>Weather aviationweather.gov
+</span><span id="credit-more"></span>
+				<br>3D drawn with <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence</p>
+				<p>Tiny ZRH © 2026 Mischa Obrist. <span id="version">Version 1.10 · 22.12.2026</span></p>
+				<p>Tiny ZRH is Tiny BLR (© 2026 Pradyumn Khanchandani) moved to Zurich. Original source code: <a href="https://github.com/notacp/tiny-blr" target="_blank" rel="noopener">github.com/notacp/tiny-blr</a>, GPL-2.0-or-later (see its NOTICE for what is not ours); this version is under the same licence.</p>
+				<p>Not affiliated with the airport or any airline. Not for navigation.</p>
+			</div>
+		</details>
+	</div>
+</div>
+
+<div id="card" class="card" hidden>
+	<div id="grip" title="Pull up for details"></div>
+	<button id="close" class="x" title="Close (Esc)" aria-label="Close">×</button>
+	<button id="fold-card" class="mini" title="Fold the card to its first lines" aria-label="Fold">–</button>
+	<div id="photo"></div>
+	<div id="face"></div>
+	<button id="follow" title="Keep this aircraft in the middle (F)">Follow</button>
+	<details id="more-d" class="fold"><summary>Aircraft &amp; flight data</summary><div id="details"></div></details>
+</div>
+<div id="toast" class="card" hidden></div>
+
+<section id="visit" class="card" aria-labelledby="visit-title" hidden>
+	<button id="visit-close" aria-label="Dismiss flight status">×</button>
+	<div class="visit-heading"><h2 id="visit-title"></h2><strong id="visit-time" role="timer"></strong></div>
+	<progress id="visit-progress" aria-label="Estimated wait elapsed" hidden></progress>
+	<p id="visit-detail"></p>
+	<div id="visit-places">
+		<button id="visit-terminal">Explore Dock E</button>
+		<button id="visit-runway">View runway</button>
+		<button id="visit-home" hidden>Reset view</button>
+	</div>
+	<button id="visit-show" hidden>Show me a plane →</button>
+</section>
+
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · flight data <span id="credit-short">adsb.lol</span> · <a id="more" href="#credits">more</a></div>
+<div id="msg"></div>
+<!-- While the airport loads: an aircraft cruising over the clouds, then the clouds part. -->
+<div id="intro">
+	<div class="sky"></div>
+	<svg class="plane" viewBox="0 0 120 80" aria-hidden="true">
+		<g fill="#f4f5f7" stroke="#2a303a" stroke-width="1.4" stroke-linejoin="round">
+			<path d="M60 6 C64 6 65 12 65 20 L65 58 C65 66 62 74 60 76 C58 74 55 66 55 58 L55 20 C55 12 56 6 60 6 Z"/>
+			<path d="M64 30 L112 44 L112 49 L64 42 Z"/><path d="M56 30 L8 44 L8 49 L56 42 Z"/>
+			<path d="M63 64 L80 70 L80 73 L63 70 Z"/><path d="M57 64 L40 70 L40 73 L57 70 Z"/>
+			<ellipse cx="80" cy="44" rx="3.6" ry="6"/><ellipse cx="40" cy="44" rx="3.6" ry="6"/>
+		</g>
+		<path d="M60 64 L60 76" stroke="#1b2a8a" stroke-width="3"/>
+	</svg>
+	<div class="label">Tiny ZRH<span>Real flights over a miniature Zurich airport</span><i id="intro-step" role="status">Preparing the airport…</i></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

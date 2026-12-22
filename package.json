@@ -1,0 +1,23 @@
+{
+	"name": "tiny-zrh",
+	"license": "GPL-2.0-or-later",
+	"version": "0.1.0",
+	"private": true,
+	"description": "A small live model of Zurich airport (LSZH), based on Tiny BLR by notacp.",
+	"type": "module",
+	"scripts": {
+		"insights": "node tools/insights/server.mjs",
+		"start": "node scripts/dev.mjs",
+		"serve": "node server.mjs",
+		"test": "node test/startup.mjs && node test/layout.mjs && node test/sim.mjs && node test/taxi.mjs && node test/igo384l.mjs && node test/faults.mjs && node test/laws-cases.mjs && node test/routes.mjs && node test/replay-figures.mjs && node test/pace.mjs && node test/buses.mjs && node test/traffic-pacing.mjs && node test/worker-buses.mjs && node test/gestures.mjs && node test/feeds.mjs && node test/parking.mjs && node test/lights.mjs && node test/vehicle-overlaps.mjs && node test/hosted-cases.mjs && node test/cards.mjs && node test/sizes.mjs && node test/api.mjs && node test/lifecycle.mjs && node test/net.mjs && node test/usage.mjs && node test/insights.mjs && node test/deploy.mjs",
+		"cf:build": "node tools/deploy/map.mjs && node tools/deploy/assets.mjs",
+		"cf:deploy": "npm run cf:build && wrangler deploy --config worker/wrangler.toml",
+		"cf:key": "wrangler secret put FLYITALYADSB_KEY --config worker/wrangler.toml"
+	},
+	"engines": {
+		"node": ">=20"
+	},
+	"devDependencies": {
+		"wrangler": "^4.176.0"
+	}
+}

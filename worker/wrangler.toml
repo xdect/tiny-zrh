@@ -1,0 +1,63 @@
+# Tiny BLR on Cloudflare (docs/HOSTING.md §4.1). Build first: node tools/deploy/map.mjs && node tools/deploy/assets.mjs
+# Local: npx wrangler dev. Deploying needs the owner's yes; the key is a secret: npx wrangler secret put ADSB_LOL_KEY
+name = "tiny-zrh"
+main = "index.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "FIELD"
+class_name = "Field"
+
+# Each address may ask each /api/ route `limit` times in `period` s, per Cloudflare location, approximately
+# (worker/api.mjs; docs/LAUNCH.md §2): a page asks /api/live 4 times a minute, so 120 lets about 30 pages share one
+# address (a mobile network's shared address, an office) before any is turned away. `period` may only be 10 or 60.
+# `namespace_id`: any positive integer of this account's own choosing, the same for every deployment of this Worker.
+[[ratelimits]]
+name = "PER_ADDRESS"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Field"]
+
+# The feed keys this Worker needs, as secrets (their values are never in this file). Named here so that a deploy that
+# would go live without them fails instead (Wrangler checks, error 10057): a new version takes its secrets from the
+# Worker's latest version, which on 12 Dec 2026 was a stray upload with none (docs/LAUNCH.md §8). Deploy with
+# tools/deploy/deploy.mjs, which uploads them with each version.
+# (Tiny ZRH: the FlyItalyADSB key is put once with `npx wrangler secret put FLYITALYADSB_KEY`; adsb.lol is asked
+# without a key, 480 times a day.)
+
+# The owner's contact for the User-Agent (src/config.mjs): set here or in the dashboard, not committed with a value.
+# FEEDS: which position sources are asked (src/config.mjs FLOOR_MS names them): adsb.fi does not answer Cloudflare.
+# Their keys are secrets: npx wrangler secret put ADSB_LOL_KEY, and FLYITALYADSB_KEY. A source with no key that needs
+# one (FlyItalyADSB) is left out, and the panel says so.
+# IDLE_GRACE_MS: after the last page asks, the sources go on being asked this long (ms) at the same pace, at most 100
+# adsb.lol asks a UTC day and never from its reserve (worker/field.mjs GRACE_MS; docs/LAUNCH.md §10), so that a viewer
+# back within it sees aircraft at once. "0" turns it off: the object rests a minute after the last ask, as before.
+[vars]
+UA_CONTACT = ""
+FEEDS = "adsbLol,flyItaly"
+IDLE_GRACE_MS = "300000"
+# (Tiny ZRH) Ask the sources day and night, watched or not (worker/field.mjs), woken by the cron below if it slept.
+ALWAYS_ON = "1"
+# adsb.lol's asks a day, paced over the whole UTC day (src/pace.mjs). Its key was cut off at 500 on 15 Dec 2026 (an
+# adhoc key allows 1,000): 480 leaves a margin until the key's allowance is known. Remove to go back to 1,000.
+ADSB_LOL_PER_DAY = "480"
+
+# Cloudflare's own record of each turn (CPU time, outcome), for the test deployment (docs/HOSTING.md §7.9).
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true

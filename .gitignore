@@ -1,0 +1,26 @@
+node_modules/
+# Runtime data stays out, except the prepared map and the X-Plane layout the Cloudflare build needs.
+/data/*
+!/data/airport.json
+!/data/xplane-lszh.json
+_previous/
+_to_delete/
+dist/
+out/
+.DS_Store
+.env
+public/tiles/
+public/tiles-styled/
+local/
+__pycache__/
+
+# The Cloudflare worker's build (tools/deploy/), and wrangler's local state
+worker/build/
+worker/dist/
+.wrangler/
+# wrangler dev's local secrets (worker/.dev.vars)
+.dev.vars
+out/
+
+# Packages made for handing over
+*.zip
