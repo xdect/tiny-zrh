@@ -320,6 +320,32 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 	:is(#hud, #card, #visit, #rows, .pc-list):hover::-webkit-scrollbar-thumb { background-color: var(--thumb); }
 	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-thumb:hover { background-color: var(--thumb-hover); }
 	:is(#hud, #card, #visit, #rows, .pc-list)::-webkit-scrollbar-thumb:active { background-color: var(--soft); }
+	/* Tiny ZRH: the card's top bar. On a computer only its two buttons show, top right; on a phone it is a bar that
+	   stays at the top while the card scrolls: a handle to pull the card up or down, a button that does the same, and
+	   a large close button, all clear of the photo below. */
+	.phone-only { display: none; }
+	:root { --paper-solid: #ffffff; }
+	body.night { --paper-solid: #141b2a; }
+	@media (max-width: 720px) {
+		#card { display: flex; flex-direction: column; bottom: calc(22px + env(safe-area-inset-bottom)); padding-top: 0; overscroll-behavior: contain; }
+		#card[hidden] { display: none; }
+		#card-top { position: sticky; top: 0; z-index: 5; order: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 50px; margin: 0 -14px 4px -18px; padding: 0 10px 0 18px; background: var(--paper-solid); border-bottom: 1px solid transparent; touch-action: none; cursor: grab; flex: none; }
+		#card.up #card-top { border-bottom-color: var(--line); }
+		#card-top #grip { display: block; position: absolute; inset: 0; height: auto; }
+		#card-top #grip::after { top: 8px; }
+		#card-top button { position: relative; z-index: 1; width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--chip); color: var(--ink); font-size: 22px; line-height: 40px; padding: 0; display: grid; place-items: center; }
+		#card #card-top .x { position: relative; top: auto; right: auto; background: var(--chip); color: var(--ink); font-size: 22px; }
+		#card-more span { width: 10px; height: 10px; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: translateY(3px) rotate(-135deg); }
+		#card.up #card-more span { transform: translateY(-3px) rotate(45deg); }
+		.phone-only { display: grid; }
+		#face { order: 1; }
+		#follow { order: 2; }
+		#photo { order: 3; }
+		#more-d { order: 4; }
+		/* The photo below the name and the Follow button, smaller and with room round it, so that a tap meant for
+		   the bar or the button does not open it by mistake. */
+		.ac-photo { margin: 10px 0 12px; aspect-ratio: 16 / 8; }
+	}
 </style>
 </head>
 <body>
@@ -364,7 +390,7 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 				<br>Weather aviationweather.gov
 </span><span id="credit-more"></span>
 				<br>3D drawn with <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence</p>
-				<p>Tiny ZRH © 2026 Mischa Obrist. <span id="version">Version 1.13 · 22.12.2026</span></p>
+				<p>Tiny ZRH © 2026 Mischa Obrist. <span id="version">Version 1.14 · 22.12.2026</span></p>
 				<p>Tiny ZRH is Tiny BLR (© 2026 Pradyumn Khanchandani) moved to Zurich. Original source code: <a href="https://github.com/notacp/tiny-blr" target="_blank" rel="noopener">github.com/notacp/tiny-blr</a>, GPL-2.0-or-later (see its NOTICE for what is not ours); this version is under the same licence.</p>
 				<p>Not affiliated with the airport or any airline. Not for navigation.</p>
 			</div>
@@ -373,9 +399,12 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 </div>
 
 <div id="card" class="card" hidden>
-	<div id="grip" title="Pull up for details"></div>
-	<button id="close" class="x" title="Close (Esc)" aria-label="Close">×</button>
-	<button id="fold-card" class="mini" title="Fold the card to its first lines" aria-label="Fold">–</button>
+	<div id="card-top">
+		<div id="grip" title="Pull up for details"></div>
+		<button id="card-more" class="phone-only" aria-label="Show more"><span></span></button>
+		<button id="fold-card" class="mini" title="Fold the card to its first lines" aria-label="Fold">–</button>
+		<button id="close" class="x" title="Close (Esc)" aria-label="Close">×</button>
+	</div>
 	<div id="photo"></div>
 	<div id="face"></div>
 	<button id="follow" title="Keep this aircraft in the middle (F)">Follow</button>

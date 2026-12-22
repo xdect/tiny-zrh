@@ -3238,9 +3238,10 @@ export class World {
 			gsKt: kt(f.gs),
 			trk: f.trk === undefined ? undefined : Math.round(f.trk),
 			hdg: f.hdg === undefined ? undefined : Math.round(f.hdg),
-			tas: m.tas,
-			ias: m.ias,
-			mach: m.mach,
+			// On the ground airspeeds say nothing (and some transponders send stale ones): left out, as on FR24.
+			tas: f.ground ? undefined : m.tas,
+			ias: f.ground ? undefined : m.ias,
+			mach: f.ground ? undefined : m.mach,
 			wd: m.wd,
 			ws: m.ws,
 			oat: m.oat,

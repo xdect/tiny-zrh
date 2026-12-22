@@ -1544,6 +1544,8 @@ function select(id) {
 		seenIn = false
 		$('more-d').open = !PHONE()
 		$('card').classList.remove('up')
+		// (Tiny ZRH) On a phone, opening an aircraft folds the panel away: the card and the map need the screen.
+		if (id && PHONE()) $('hud').classList.remove('open')
 		keepHeight()
 	}
 	selected = id
@@ -1558,19 +1560,28 @@ $('follow').onclick = () => {
 $('more-d').ontoggle = keepHeight
 // On a phone the card is a sheet: pulled up (or tapped) it shows Details, pulled down it folds them, then closes.
 let gripFrom
-$('grip').onpointerdown = (e) => {
-	gripFrom = e.clientY
-	$('grip').setPointerCapture(e.pointerId)
+// (Tiny ZRH) The whole top bar is the handle on a phone, not only its thin line; its buttons are not.
+const pullCard = (up) => {
+	$('card').classList.toggle('up', up)
+	$('more-d').open = up || !PHONE()
+	$('card-more').setAttribute('aria-label', up ? 'Show less' : 'Show more')
+	if (!up) $('card').scrollTop = 0
 }
-$('grip').onpointerup = (e) => {
-	const dy = e.clientY - (gripFrom ?? e.clientY)
+$('card-top').onpointerdown = (e) => {
+	if (e.target.closest('button')) return
+	gripFrom = e.clientY
+	$('card-top').setPointerCapture(e.pointerId)
+}
+$('card-top').onpointerup = (e) => {
+	if (gripFrom === undefined) return
+	const dy = e.clientY - gripFrom
 	const up = $('card').classList.contains('up')
 	gripFrom = undefined
-	if (dy > 20 && !up) return select(undefined)
-	const want = Math.abs(dy) < 8 ? !up : dy < 0
-	$('card').classList.toggle('up', want)
-	$('more-d').open = want
+	// Pulled down when it is down: closed. A tap: up or down. Else the way it was pulled.
+	if (dy > 30 && !up) return select(undefined)
+	pullCard(Math.abs(dy) < 8 ? !up : dy < 0)
 }
+$('card-more').onclick = () => pullCard(!$('card').classList.contains('up'))
 
 // Input
 
