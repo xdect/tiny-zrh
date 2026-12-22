@@ -2077,3 +2077,49 @@ async function featherSeam(base, fix, vertical) {
 	g.drawImage(band, 0, 0)
 	return out.toDataURL('image/png')
 }
+
+// (Tiny ZRH) Installable as an app: the service worker (sw.js) and the offer to install. Where the browser can install
+// it itself (Chrome, Edge, Android), an Install button; on an iPhone or iPad, where only Safari's Share menu can, how
+// to do it. Not offered again once installed, opened as the app, or turned down here (kept in this browser).
+{
+	const params = new URLSearchParams(location.search)
+	if ('serviceWorker' in navigator && params.get('bake') !== '1') navigator.serviceWorker.register('/sw.js').catch(() => {})
+	const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+	let declined = false
+	try {
+		declined = localStorage.getItem('tinyzrh.install') === 'no'
+	} catch {}
+	const box = $('install')
+	const no = () => {
+		box.hidden = true
+		try {
+			localStorage.setItem('tinyzrh.install', 'no')
+		} catch {}
+	}
+	$('install-no').onclick = no
+	let prompt
+	if (!standalone && !declined) {
+		window.addEventListener('beforeinstallprompt', (e) => {
+			e.preventDefault()
+			prompt = e
+			$('install-text').textContent = 'Install Tiny ZRH as an app: full screen, with its own icon.'
+			$('install-go').hidden = false
+			box.hidden = false
+		})
+		const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+		if (ios) {
+			$('install-text').innerHTML = 'As an app: tap <b>Share</b> <svg viewBox="0 0 20 20" style="width:13px;height:13px;vertical-align:-2px"><path d="M10 13V3M6.5 6.5 10 3l3.5 3.5M5 9v8h10V9"/></svg>, then <b>Add to Home Screen</b>.'
+			$('install-go').hidden = true
+			box.hidden = false
+		}
+	}
+	$('install-go').onclick = async () => {
+		if (!prompt) return
+		prompt.prompt()
+		const { outcome } = await prompt.userChoice.catch(() => ({}))
+		prompt = undefined
+		if (outcome === 'accepted') box.hidden = true
+		else no()
+	}
+	window.addEventListener('appinstalled', () => (box.hidden = true))
+}
