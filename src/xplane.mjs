@@ -196,8 +196,51 @@ export function applyXplane(airport, xp) {
 	// and the aprons' real edges, which OpenStreetMap's taxiway lines and apron areas leave out. Not turf, dirt,
 	// gravel, water, snow or the transparent outlines (codes 3-5, 13-15).
 	const PAVED = (code) => code === undefined || ![3, 4, 5, 13, 14, 15].includes(code)
-	// The few drawn as staircases (most corners right angles between short edges) are apron patches in the layout:
-	// drawn in the aprons' colour, among which their steps do not show (as asphalt they were dark stepped blocks).
+	// Many outlines are drawn as staircases (short edges at right angles, turning left and right in turn) where the
+	// author stacked one outline under the next. In X-Plane the next one hides the steps; here they showed as teeth along
+	// the islands and as stepped blocks. Each run of three or more such corners is replaced by the middles of its edges,
+	// which lie along the line the staircase stands for.
+	const unstair = (ring) => {
+		const n = ring.length
+		if (n < 6) return ring
+		const turn = (k) => {
+			const [A, B, C] = [ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]]
+			const u = [B[0] - A[0], B[1] - A[1]]
+			const v = [C[0] - B[0], C[1] - B[1]]
+			const lu = Math.hypot(...u)
+			const lv = Math.hypot(...v)
+			if (lu < 0.1 || lv < 0.1 || lu > 25 || lv > 25 || Math.abs((u[0] * v[0] + u[1] * v[1]) / lu / lv) > 0.3) return 0
+			return Math.sign(u[0] * v[1] - u[1] * v[0])
+		}
+		const t = ring.map((_, k) => turn(k))
+		// Runs of step corners whose turns alternate; a run may wrap round the ring's start.
+		const inRun = new Array(n).fill(false)
+		const start = t.findIndex((x, k) => !x || t[(k + n - 1) % n] !== -x)
+		if (start < 0) return ring
+		for (let i = 0; i < n; ) {
+			const k0 = (start + i) % n
+			let len = 0
+			while (len < n && t[(k0 + len) % n] && (len === 0 || t[(k0 + len) % n] === -t[(k0 + len - 1) % n])) len++
+			if (len >= 3) for (let j = 0; j < len; j++) inRun[(k0 + j) % n] = true
+			i += Math.max(1, len)
+		}
+		if (!inRun.some(Boolean)) return ring
+		const mid = (a, b) => [Math.round((a[0] + b[0]) * 5) / 10, Math.round((a[1] + b[1]) * 5) / 10]
+		const out = []
+		for (let k = 0; k < n; k++) {
+			const prev = ring[(k + n - 1) % n]
+			const next = ring[(k + 1) % n]
+			if (!inRun[k]) out.push(ring[k])
+			else {
+				// The middle of the edge into a run's corner; the run's last corner also gives the middle of its edge out.
+				out.push(mid(prev, ring[k]))
+				if (!inRun[(k + 1) % n]) out.push(mid(ring[k], next))
+			}
+		}
+		return out
+	}
+	// The few drawn wholly as staircases (most corners right angles between short edges) are apron patches in the
+	// layout: drawn in the aprons' colour. Judged on the outline as drawn, before its steps are smoothed.
 	const stepped = (poly) => {
 		let steps = 0
 		for (let k = 0; k < poly.length; k++) {
@@ -210,11 +253,14 @@ export function applyXplane(airport, xp) {
 		}
 		return steps >= 6 && steps / poly.length > 0.2
 	}
-	const surfaces = xp.pavements?.filter(({ surface, poly }) => PAVED(surface) && poly.length >= 3)
+	// The aprons' own outlines, to tell the layout's apron patches from its taxiways.
+	const aprons = (airport.aprons ?? []).map((f) => f.poly).filter((p) => p?.length > 2)
+	const surfaces = xp.pavements?.filter(({ surface, poly }) => PAVED(surface) && poly.length >= 3).map((f) => ({ ...f, apron: f.surface === 2 || (f.surface >= 50 && f.surface <= 57) || stepped(f.poly), poly: unstair(f.poly), holes: f.holes?.map(unstair) }))
 	void junctions
-	// An asphalt outline that lies mostly away from any taxiway or runway (sampled every 8 m: under half of it within 30 m
-	// of a centreline) is apron, not a taxiway's fillet or shoulder: drawn in the aprons' colour, so that it does not
-	// show as a dark patch among them.
+	// So is an outline that lies mostly away from any taxiway or runway (sampled every 8 m or more: under half of it within
+	// 30 m of a centreline), or mostly on OpenStreetMap's aprons, is apron: drawn in the aprons' colour. Every other one
+	// is a taxiway's or runway's paved surround (shoulders, fillets) and is drawn in the shoulders' colour. Concrete in
+	// the layout is drawn as apron too.
 	const lines = [...(airport.taxiways ?? []), ...(airport.runways ?? [])].map((t) => t.line).filter((l) => l?.length > 1)
 	const nearLine = (p) => {
 		for (const l of lines)
@@ -241,7 +287,7 @@ export function applyXplane(airport, xp) {
 				}
 		return n > 4 && near / n < 0.5
 	}
-	if (surfaces?.length) airport.taxiPavements = surfaces.map(({ poly, holes, surface }) => ({ poly, ...(holes?.length ? { holes } : {}), ...(surface === 2 || (surface >= 50 && surface <= 57) || stepped(poly) || apronLike(poly) ? { concrete: true } : {}) }))
+	if (surfaces?.length) airport.taxiPavements = surfaces.map(({ poly, holes, apron }) => ({ poly, ...(holes?.length ? { holes } : {}), ...(apron || apronLike(poly) ? { concrete: true } : {}) }))
 	// The service roads and where ground vehicles wait, for the page's turnaround vehicles.
 	airport.service = { roads: xp.roads, parking: xp.vehicleParking, destinations: xp.vehicleDestinations, driveOnLeft: xp.driveOnLeft }
 	airport.xplane = { source: xp.source, sceneryId: xp.sceneryId, author: xp.author }

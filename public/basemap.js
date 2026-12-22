@@ -409,9 +409,33 @@ export function drawBase(ctx, v, airport, { k = 1, night = 0, shadow, bridges = 
 	const concrete = ground('concrete', C.apron)
 	// (Tiny ZRH) The X-Plane layout's paved outlines (xplane.mjs), under everything else: they give the fillets at the
 	// turns, the shoulders and the aprons' real edges where OpenStreetMap has none, while OpenStreetMap's aprons and
-	// taxiways are drawn over them. Drawn over the aprons, their asphalt patches showed as dark stepped blocks there.
-	fillAll(airport.taxiPavements ?? [], ground('asphalt', C.taxiway), (f) => !f.concrete)
-	fillAll(airport.taxiPavements ?? [], concrete, (f) => f.concrete)
+	// taxiways are drawn over them.
+	// Outlines that are apron in the layout (concrete, or lying off the lanes; xplane.mjs) in the aprons' colour, the
+	// rest (fillets, shoulders, the paving round the islands) in the shoulders' colour, so that what they add beyond
+	// OpenStreetMap's lanes reads as shoulder rather than as a second, differently shaped taxiway.
+	const pave = airport.taxiPavements ?? []
+	fillAll(pave, ground('asphalt', C.shoulder), (f) => !f.concrete)
+	fillAll(pave, concrete, (f) => f.concrete)
+	// Next to a runway nothing is apron: inside the concrete outlines, a band SURROUND_M beyond each runway's edge strip
+	// takes the shoulders' colour (it showed as pale patches between the runway and the islands).
+	const SURROUND_M = 25
+	ctx.strokeStyle = ground('asphalt', C.shoulder)
+	for (const r of airport.runways) {
+		r.box ??= box(r.line)
+		const w = r.width + 15 + 2 * SURROUND_M
+		for (const f of pave) if (f.concrete && hits(f.box, seen) && hits(f.box, r.box, w)) {
+			ctx.save()
+			ctx.beginPath()
+			trace(ctx, f.poly, true)
+			for (const h of f.holes ?? []) trace(ctx, h, true)
+			ctx.clip('evenodd')
+			ctx.lineWidth = w
+			ctx.beginPath()
+			trace(ctx, r.line)
+			ctx.stroke()
+			ctx.restore()
+		}
+	}
 	fillAll(airport.aprons, concrete)
 	// The fire tenders' pad before the fire station (the tenders themselves are live models).
 	const firePad = fireStand(airport)?.pad
