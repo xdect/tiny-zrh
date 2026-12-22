@@ -407,6 +407,11 @@ export function drawBase(ctx, v, airport, { k = 1, night = 0, shadow, bridges = 
 
 	// Pavement: aprons, a pad round every stand, and the taxiways with their shoulders.
 	const concrete = ground('concrete', C.apron)
+	// (Tiny ZRH) The X-Plane layout's paved outlines (xplane.mjs), under everything else: they give the fillets at the
+	// turns, the shoulders and the aprons' real edges where OpenStreetMap has none, while OpenStreetMap's aprons and
+	// taxiways are drawn over them. Drawn over the aprons, their asphalt patches showed as dark stepped blocks there.
+	fillAll(airport.taxiPavements ?? [], ground('asphalt', C.taxiway), (f) => !f.concrete)
+	fillAll(airport.taxiPavements ?? [], concrete, (f) => f.concrete)
 	fillAll(airport.aprons, concrete)
 	// The fire tenders' pad before the fire station (the tenders themselves are live models).
 	const firePad = fireStand(airport)?.pad
@@ -442,9 +447,6 @@ export function drawBase(ctx, v, airport, { k = 1, night = 0, shadow, bridges = 
 	for (const lot of airport.parking ?? []) {
 		if (lot.use === 'ground-service' && hits(lot.box, seen)) drawYard(ctx, lot, ground('concrete', '#ada99e'), ground('asphalt', '#848382'), s)
 	}
-	// Extra paved width at turns, behind the shoulder and centreline paint.
-	fillAll(airport.taxiPavements ?? [], ground('asphalt', C.taxiway), (f) => !f.concrete)
-	fillAll(airport.taxiPavements ?? [], concrete, (f) => f.concrete)
 	// Shoulders, then the taxiways; close up, an ink line outside the shoulders first.
 	for (const [extra, colour] of s >= INK_FROM ? [[9 + 2 * INK_M, INK], [9, C.shoulder], [0, C.taxiway]] : s > 0.2 ? [[9, C.shoulder], [0, C.taxiway]] : [[0, C.taxiway]]) {
 		ctx.strokeStyle = colour === INK ? INK : ground('asphalt', colour)

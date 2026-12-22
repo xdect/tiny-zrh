@@ -196,9 +196,52 @@ export function applyXplane(airport, xp) {
 	// and the aprons' real edges, which OpenStreetMap's taxiway lines and apron areas leave out. Not turf, dirt,
 	// gravel, water, snow or the transparent outlines (codes 3-5, 13-15).
 	const PAVED = (code) => code === undefined || ![3, 4, 5, 13, 14, 15].includes(code)
+	// The few drawn as staircases (most corners right angles between short edges) are apron patches in the layout:
+	// drawn in the aprons' colour, among which their steps do not show (as asphalt they were dark stepped blocks).
+	const stepped = (poly) => {
+		let steps = 0
+		for (let k = 0; k < poly.length; k++) {
+			const [A, B, C] = [poly[k], poly[(k + 1) % poly.length], poly[(k + 2) % poly.length]]
+			const u = [B[0] - A[0], B[1] - A[1]]
+			const v = [C[0] - B[0], C[1] - B[1]]
+			const lu = Math.hypot(...u)
+			const lv = Math.hypot(...v)
+			if (lu > 0.1 && lv > 0.1 && lu < 25 && lv < 25 && Math.abs((u[0] * v[0] + u[1] * v[1]) / lu / lv) < 0.2) steps++
+		}
+		return steps >= 6 && steps / poly.length > 0.2
+	}
 	const surfaces = xp.pavements?.filter(({ surface, poly }) => PAVED(surface) && poly.length >= 3)
 	void junctions
-	if (surfaces?.length) airport.taxiPavements = surfaces.map(({ poly, holes, surface }) => ({ poly, ...(holes?.length ? { holes } : {}), ...(surface === 2 || (surface >= 50 && surface <= 57) ? { concrete: true } : {}) }))
+	// An asphalt outline that lies mostly away from any taxiway or runway (sampled every 8 m: under half of it within 30 m
+	// of a centreline) is apron, not a taxiway's fillet or shoulder: drawn in the aprons' colour, so that it does not
+	// show as a dark patch among them.
+	const lines = [...(airport.taxiways ?? []), ...(airport.runways ?? [])].map((t) => t.line).filter((l) => l?.length > 1)
+	const nearLine = (p) => {
+		for (const l of lines)
+			for (let i = 1; i < l.length; i++) {
+				const [a, b] = [l[i - 1], l[i]]
+				const d = [b[0] - a[0], b[1] - a[1]]
+				const L = d[0] * d[0] + d[1] * d[1] || 1
+				const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L))
+				if (Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]) < 30) return true
+			}
+		return false
+	}
+	const apronLike = (poly) => {
+		const xs = poly.map((q) => q[0])
+		const ys = poly.map((q) => q[1])
+		const step = Math.max(8, Math.sqrt(((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))) / 400))
+		let n = 0
+		let near = 0
+		for (let x = Math.min(...xs); x <= Math.max(...xs); x += step)
+			for (let y = Math.min(...ys); y <= Math.max(...ys); y += step)
+				if (inside([x, y], poly)) {
+					n++
+					if (nearLine([x, y])) near++
+				}
+		return n > 4 && near / n < 0.5
+	}
+	if (surfaces?.length) airport.taxiPavements = surfaces.map(({ poly, holes, surface }) => ({ poly, ...(holes?.length ? { holes } : {}), ...(surface === 2 || (surface >= 50 && surface <= 57) || stepped(poly) || apronLike(poly) ? { concrete: true } : {}) }))
 	// The service roads and where ground vehicles wait, for the page's turnaround vehicles.
 	airport.service = { roads: xp.roads, parking: xp.vehicleParking, destinations: xp.vehicleDestinations, driveOnLeft: xp.driveOnLeft }
 	airport.xplane = { source: xp.source, sceneryId: xp.sceneryId, author: xp.author }
