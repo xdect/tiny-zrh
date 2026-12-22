@@ -1126,6 +1126,14 @@ export class World {
 					fix.y += u[1] * d
 				}
 			}
+			if (r.ground && fix.gs >= 2.5) {
+				// (Tiny ZRH) The day's heatmap: each time a moving aircraft is put on another taxiway or runway line.
+				const seg = tr.matched
+				if (seg !== undefined && seg !== tr.heatSeg) {
+					tr.heatSeg = seg
+					this.countHeat(seg, r.t)
+				}
+			}
 			if (r.ground && !this.ground.position(fix, tr)) {
 				if (!tr.fixes.length) this.tracks.delete(tr.hex)
 				else if (tr.fixes.at(-1).ground) tr.heard = Math.max(tr.heard, r.t)
@@ -3134,6 +3142,7 @@ export class World {
 			rwUse: this.rwUse,
 			seenTaxi: this.seenTaxi,
 			day: this.day,
+			heat: this.heat,
 			events: this.events,
 			// The hosted delay and the gaps it follows (World.followGaps): started afresh, the page is drawn as far behind.
 			delay: { ms: this.delayMs, gaps: this.gaps },
@@ -3150,6 +3159,7 @@ export class World {
 		this.memo = new Map(d.tracks ?? [])
 		this.seenTaxi = d.seenTaxi ?? this.seenTaxi
 		this.day = d.day ?? this.day
+		this.heat = d.heat ?? this.heat
 		this.events = d.events ?? []
 		if (now - d.at < 30 * MIN) this.rwUse = d.rwUse ?? {}
 		// The delay is carried over only while a page may still be drawing from before (as ground lines are, ingest()):
@@ -3252,6 +3262,29 @@ export class World {
 			nacp: f.acc,
 			src: f.src,
 		}
+	}
+
+	/** (Tiny ZRH) Counts one aircraft onto line `seg` (ground.mjs segs) for the day's heatmap, afresh each local day. */
+	countHeat(seg, t) {
+		const date = new Date(t + tzOffset(t)).toISOString().slice(0, 10)
+		if (this.heat?.date !== date) this.heat = { date, n: {} }
+		this.heat.n[seg] = (this.heat.n[seg] ?? 0) + 1
+	}
+
+	/**
+	 * (Tiny ZRH) The day's heatmap for the page: each line used today, as [x1, y1, x2, y2, times] (m), busiest first.
+	 * Taken from the reports after map matching, so it counts the moving aircraft heard, not the drawn estimates.
+	 */
+	heatmap() {
+		const n = this.heat?.n ?? {}
+		const lines = Object.entries(n)
+			.map(([i, c]) => {
+				const [a, b] = this.ground.segEnds(+i) ?? []
+				return a && b ? [Math.round(a[0]), Math.round(a[1]), Math.round(b[0]), Math.round(b[1]), c] : undefined
+			})
+			.filter(Boolean)
+			.sort((x, y) => y[4] - x[4])
+		return { date: this.heat?.date, lines, most: lines[0]?.[4] ?? 0 }
 	}
 
 	/** (Tiny ZRH) What this aircraft was seen doing at Zurich of late (newest first): [{ at, kind, rw }]. */

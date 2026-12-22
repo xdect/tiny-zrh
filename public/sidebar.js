@@ -99,6 +99,8 @@ export function createSidebar({ $, select, getItems, getData, getAirport, positi
 		<button id="bm-add" class="pc-add">⊕ Add bookmark</button></details>
 	<details class="pcard" id="p-stats" open><summary><b>Statistics</b><span class="live">LIVE</span><i class="sp"></i><span id="st-count" class="pc-right"></span>${help('Where the aircraft on the map are heard from, and what the model has seen in the last hour.')}<span class="pc-chev"></span></summary>
 		<div class="pc-body" id="st-body"></div></details>
+	<details class="pcard" id="p-stands"><summary><b>Stands</b><i class="sp"></i><span id="sd-count" class="pc-right"></span>${help('Which stands are taken, pier by pier: by an aircraft parked there (and since when), or by one taxiing in to it. A stand placed by guesswork is drawn dashed. Click a stand to open its aircraft.')}<span class="pc-chev"></span></summary>
+		<div class="pc-body" id="sd-body"></div></details>
 	<details class="pcard" id="p-day"><summary><b>Today</b><i class="sp"></i><span id="day-count" class="pc-right"></span>${help('What the model has seen land and take off since midnight: by the hour, by runway, by airline and by type, and the taxi times it has learnt. Only what it heard counts.')}<span class="pc-chev"></span></summary>
 		<div class="pc-body" id="day-body"></div></details>
 	<details class="pcard" id="p-clicked"><summary><b>Last-clicked flights</b><i class="sp"></i>${help('The last aircraft you opened. Kept in this browser.')}<span class="pc-chev"></span></summary>
@@ -222,7 +224,16 @@ export function createSidebar({ $, select, getItems, getData, getAirport, positi
 			select(it.id)
 		}
 	}
-	for (const id of ['fl-list', 'bm-list', 'lc-list', 'bd-list', 'spot-body']) $(id).onclick = rowClick
+	for (const id of ['fl-list', 'bm-list', 'lc-list', 'bd-list', 'spot-body', 'sd-body']) $(id).onclick = rowClick
+	// Which piers' lists are open, kept while the page is open (they are redrawn every second).
+	const pierOpen = new Set(store.get('piers', ['A', 'E']))
+	$('sd-body').addEventListener('toggle', (e) => {
+		const p = e.target.dataset?.pier
+		if (!p) return
+		if (e.target.open) pierOpen.add(p)
+		else pierOpen.delete(p)
+		store.set('piers', [...pierOpen])
+	}, true)
 	// Notifications: asked for once, kept in this browser; off where the browser has none.
 	let notify = store.get('notify', false) && typeof Notification !== 'undefined' && Notification.permission === 'granted'
 	$('sp-notify').checked = notify
@@ -359,6 +370,11 @@ export function createSidebar({ $, select, getItems, getData, getAirport, positi
 		$('spot-body').innerHTML = sp.hints.length ? sp.hints.slice(0, 6).map((h) => `<div class="spot s-${h.kind}" data-id="${esc(h.id)}">${h.text}</div>`).join('') : '<div class="pc-empty">Nothing coming in or going out right now.</div>'
 		$('bd-list').innerHTML = boardHtml(boardTab === 'arr' ? sp.arrivals : sp.departures, boardTab)
 		for (const e of sp.events) tell(e)
+		if ($('p-stands').open) {
+			const st = standsHtml(getAirport()?.stands ?? [], getItems(), pierOpen)
+			$('sd-body').innerHTML = st.html
+			$('sd-count').textContent = st.count
+		} else $('sd-count').textContent = standsHtml(getAirport()?.stands ?? [], getItems(), pierOpen, true).count
 		$('day-body').innerHTML = dayHtml(d?.stats?.day, d?.stats?.taxiLearned)
 		const dd = d?.stats?.day
 		$('day-count').textContent = dd ? `${dd.arr.reduce((a, b) => a + b, 0) + dd.dep.reduce((a, b) => a + b, 0)}` : ''
@@ -426,4 +442,56 @@ function dayHtml(day, taxi = []) {
 		<table class="pc-table"><tr><th>AIRLINES</th><th></th></tr>${top(day.airlines).map(([c, n]) => `<tr><td>${esc(names(c))}</td><td>${n}</td></tr>`).join('') || '<tr><td class="soft">–</td><td></td></tr>'}</table>
 		<table class="pc-table"><tr><th>TYPES</th><th></th></tr>${top(day.types).map(([t, n]) => `<tr><td>${esc(t)}</td><td>${n}</td></tr>`).join('') || '<tr><td class="soft">–</td><td></td></tr>'}</table>
 		<table class="pc-table"><tr><th>TAXI TIMES LEARNT</th><th></th></tr>${taxiRows.join('') || '<tr><td class="soft">Learning: needs three of each</td><td></td></tr>'}</table>`
+}
+
+
+/** (Tiny ZRH) Names of the piers and aprons, by the letters their stands start with. */
+const PIERS = { A: 'Dock A', B: 'Dock B', C: 'Apron C', D: 'Dock D', E: 'Dock E', F: 'Apron F', G: 'Apron G', H: 'Apron H', I: 'Apron I', J: 'Apron J', K: 'Apron K', T: 'Apron T', W: 'Apron W', Y: 'Apron Y' }
+const TIME = new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })
+
+/**
+ * (Tiny ZRH) The Stands card: every stand of the map, grouped by pier, each taken (by an aircraft parked there),
+ * expected (one taxiing in to it) or free; `count` the summary's "taken / all". With `countOnly`, no HTML.
+ */
+function standsHtml(stands, items, open, countOnly = false) {
+	const real = stands.filter((s) => s.ref && !String(s.ref).startsWith('#'))
+	const taken = new Map()
+	const coming = new Map()
+	for (const it of items) {
+		const ref = it.ac?.stand
+		if (!ref || it.fade === 0) continue
+		if (it.parked || it.phase === 'parked') taken.set(ref, it)
+		else if ((it.z ?? 0) < 1 && it.ac.role === 'arr' && !it.ac.standGuessed) coming.set(ref, it)
+	}
+	const used = real.filter((s) => taken.has(s.ref)).length
+	const count = `${used}/${real.length}`
+	if (countOnly) return { count }
+	const groups = new Map()
+	for (const s of real) {
+		const key = /^[A-Z]+/.exec(s.ref)?.[0] ?? '#'
+		;(groups.get(key) ?? groups.set(key, []).get(key)).push(s)
+	}
+	const keys = [...groups.keys()].sort((a, b) => (a === '#') - (b === '#') || a.localeCompare(b))
+	const num = (r) => Number(/\d+/.exec(r)?.[0] ?? 0)
+	const html = keys
+		.map((k) => {
+			const list = groups.get(k).sort((a, b) => num(a.ref) - num(b.ref) || a.ref.localeCompare(b.ref))
+			const n = list.filter((s) => taken.has(s.ref)).length
+			const chips = list
+				.map((s) => {
+					const it = taken.get(s.ref) ?? coming.get(s.ref)
+					if (!it) return `<span class="st free" title="${esc(s.ref)}: free">${esc(s.ref)}</span>`
+					const ac = it.ac
+					const who = ac.callsign?.trim() || ac.reg || ac.hex || ''
+					const since = it.parked?.since && !it.parked.assumed ? ` · since ${TIME.format(it.parked.since)}` : ''
+					const state = taken.has(s.ref) ? `parked${since}` : 'taxiing in'
+					const cls = taken.has(s.ref) ? (it.parked?.assumed || ac.standGuessed ? 'taken guess' : 'taken') : 'coming'
+					return `<span class="st ${cls} k-${kindOf(ac)}" data-id="${esc(it.id)}" title="${esc(s.ref)}: ${esc(who)}${ac.type ? ` (${esc(ac.type)})` : ''}, ${esc(state)}">${esc(s.ref)}</span>`
+				})
+				.join('')
+			const name = PIERS[k] ?? (k === '#' ? 'Other stands' : `Apron ${k}`)
+			return `<details class="pier" data-pier="${esc(k)}"${open.has(k) ? ' open' : ''}><summary><b>${esc(name)}</b><span class="pier-n">${n} of ${list.length} taken</span><i class="pier-bar"><i style="width:${Math.round((100 * n) / Math.max(1, list.length))}%"></i></i></summary><div class="st-grid">${chips}</div></details>`
+		})
+		.join('')
+	return { html: html || '<div class="pc-empty">No stands on the map.</div>', count }
 }

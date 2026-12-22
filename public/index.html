@@ -264,6 +264,24 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 	#spot-line { font-size: 12px; color: var(--soft); margin: 4px 0 0; }
 	#spot-line b { color: var(--ink); }
 	#version { color: var(--soft); font-size: 11px; }
+	/* Tiny ZRH: the Stands card (sidebar.js standsHtml). */
+	.pier { border-bottom: 1px solid var(--line); }
+	.pier:last-child { border-bottom: 0; }
+	.pier > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 2px 8px; padding: 7px 0; font-size: 12.5px; }
+	.pier > summary::-webkit-details-marker { display: none; }
+	.pier-n { justify-self: end; color: var(--soft); font-size: 11.5px; }
+	.pier-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+	.pier-bar i { display: block; height: 100%; background: var(--accent); }
+	.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; padding: 0 0 8px; }
+	.st { font: 600 10.5px/1 ui-monospace, Menlo, Consolas, monospace; text-align: center; padding: 5px 0; border-radius: 6px; border: 1px solid var(--line); color: var(--soft); }
+	.st.taken { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+	.st.taken.k-wide { background: #ff9d3a; border-color: #ff9d3a; }
+	.st.taken.k-light, .st.taken.k-heli { background: #8a96a8; border-color: #8a96a8; }
+	.st.taken.guess { background: transparent; color: var(--accent); border-style: dashed; border-color: var(--accent); }
+	.st.coming { border: 1px dashed #2bb673; color: #2bb673; cursor: pointer; }
+	#heat-key { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--soft); margin: 4px 0 2px; }
+	#heat-key[hidden] { display: none; }
+	#heat-key i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #2c7bb6, #abd9e9, #ffffbf, #fdae61, #d7191c); }
 	/* Tiny ZRH: the offer to install the page as an app (app.js). */
 	.install { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); font-size: 12px; }
 	.install[hidden] { display: none; }
@@ -368,7 +386,9 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 			<button id="b-labels" title="Show every aircraft’s name (L)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="9" rx="4.5"/><path d="M10 13v3.5"/></svg>Labels</button>
 			<button id="b-flip" title="Look from the other side (R)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 9.5A6 6 0 1 0 14.2 14"/><path d="M16.5 4.5v5h-5"/></svg>Turn</button>
 			<button id="b-home" title="Show the whole airfield (H)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/></svg>Reset</button>
+			<button id="b-heat" title="Show which taxiways were used most today"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5c1 3 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.8 1-3.2 2-4 .2 1.6 1 2.6 2 3 0-2.7-.6-5.2.5-7.6z"/></svg>Heatmap</button>
 		</div>
+		<div id="heat-key" hidden><span>Quiet</span><i></i><span>Busy</span><span id="heat-n"></span></div>
 		<div id="install" class="install" hidden>
 			<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="2" width="10" height="16" rx="2.5"/><path d="M10 6v6M7.5 9.5 10 12l2.5-2.5"/></svg>
 			<span id="install-text">Install Tiny ZRH as an app</span>
@@ -390,7 +410,7 @@ if (new URLSearchParams(location.search).get('bake') !== '1') window.firstLive =
 				<br>Weather aviationweather.gov
 </span><span id="credit-more"></span>
 				<br>3D drawn with <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence</p>
-				<p>Tiny ZRH © 2026 Mischa Obrist. <span id="version">Version 1.14 · 22.12.2026</span></p>
+				<p>Tiny ZRH © 2026 Mischa Obrist. <span id="version">Version 1.15 · 22.12.2026</span></p>
 				<p>Tiny ZRH is Tiny BLR (© 2026 Pradyumn Khanchandani) moved to Zurich. Original source code: <a href="https://github.com/notacp/tiny-blr" target="_blank" rel="noopener">github.com/notacp/tiny-blr</a>, GPL-2.0-or-later (see its NOTICE for what is not ours); this version is under the same licence.</p>
 				<p>Not affiliated with the airport or any airline. Not for navigation.</p>
 			</div>

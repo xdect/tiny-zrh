@@ -652,6 +652,7 @@ export function createModels(canvas, airport, { bake = false, clouds: cloudy = t
 	for (const sc of [scene, shadowScene, groundScene]) sc.matrixWorldAutoUpdate = false
 	const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 40_000)
 	const sun = new THREE.DirectionalLight(0xffffff, 2.2)
+	const gold = new THREE.Color()
 	scene.add(sun, sun.target)
 	const ambient = new THREE.AmbientLight(0xffffff, 1.1)
 	scene.add(ambient)
@@ -1659,7 +1660,10 @@ export function createModels(canvas, airport, { bake = false, clouds: cloudy = t
 			const dim = night * (1 - g)
 			nightTint.value.w = night > 0.05 ? NIGHT_STRENGTH * night * g : 0
 			sun.intensity = 1.9 * (1 - dim) + 0.35 * dim
-			sun.color.set(dim > 0.5 ? '#9fb3d9' : '#fff6e8')
+			// (Tiny ZRH) The real sun over Zurich (app.js sunPosition): low in the morning and evening its light warms to
+			// a golden orange, from 15° above the horizon down to sunrise or sunset.
+			if (dim > 0.5) sun.color.set('#9fb3d9')
+			else sun.color.set('#fff6e8').lerp(gold.set('#ffb070'), Math.max(0, Math.min(1, (15 - sunAt.el) / 15)) * 0.8)
 			ambient.intensity = 1.05 * (1 - dim) + 0.75 * dim
 			ambient.color.set(dim > 0.5 ? '#7d8fb8' : '#ffffff')
 			// The light on a shaded face (the fill's darkest tone), for the outlines.

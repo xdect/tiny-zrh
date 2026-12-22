@@ -32,7 +32,7 @@ export function addressKey(ip) {
 	return full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64'
 }
 
-const ROUTES = { '/api/live': 'live', '/api/board': 'board', '/api/health': 'health', '/api/airport': 'airport' }
+const ROUTES = { '/api/live': 'live', '/api/board': 'board', '/api/health': 'health', '/api/airport': 'airport', '/api/heat': 'heat' }
 const JSON_TYPE = 'application/json'
 const fail = (status, error, extra = {}) => new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': JSON_TYPE, 'Cache-Control': 'no-store', ...extra } })
 

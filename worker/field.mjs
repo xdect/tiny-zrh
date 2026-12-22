@@ -257,6 +257,8 @@ export class Field extends DurableObject {
 			return new Response(this.live.body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Until': String(until) } })
 		}
 		if (url.pathname === '/board') return Response.json(this.world.board(now))
+		// (Tiny ZRH) The day's heatmap of the taxiways, asked by the page only while it shows it.
+		if (url.pathname === '/heat') return Response.json(this.world.heatmap(), { headers: { 'Cache-Control': 'no-store', 'X-Until': String(now + 60_000) } })
 		// Counts only: what it follows, how the feeds answer, how many alarms and fetches it has had, and each kind of
 		// alarm's time (ms; under wrangler dev only, where the clock moves while code runs).
 		if (url.pathname === '/health') return Response.json({ adsbLol: { day: this.lol.day, asked: this.lol.n, of: this.perDay, key: !!this.keys.adsbLol, restUntil: (this.lol.until ?? 0) > now ? this.lol.until : undefined, grace: this.lol.grace ?? 0, graceMs: this.graceMs }, count: this.count, feeds: this.status, tracks: this.world.tracks.size, parked: this.world.parked.size, flights: this.world.flights.size, alarmMs: Object.fromEntries(Object.entries(this.cpu).map(([k, a]) => [k, summary(a)])) })

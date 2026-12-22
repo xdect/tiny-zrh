@@ -329,6 +329,7 @@ http
 			}
 			if (url.pathname === '/api/airport') return send(res, airport ? 200 : 503, airport ?? { error: 'no map' })
 			if (url.pathname === '/api/board') return send(res, world ? 200 : 503, world ? world.board(Date.now()) : {})
+			if (url.pathname === '/api/heat') return send(res, world ? 200 : 503, world ? world.heatmap() : {})
 			if (url.pathname === '/api/health') return send(res, 200, { feeds: status, tracks: world?.tracks.size, parked: world?.parked.size, flights: world?.flights.size })
 			const rel = path.normalize(url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname))
 			const full = path.join(PUBLIC, rel)

@@ -259,8 +259,67 @@ function paintBase(covered) {
 		drawSigns(octx, v, airport)
 		octx.setTransform(1, 0, 0, 1, 0, 0)
 	}
+	if (heat.on && heat.lines.length) drawHeat(octx, v)
 	baseDrawn = { cx: view.cx, cy: view.cy, scale: view.scale, up: view.up, padX, padY, night, shadow, covered }
 	over.style.transform = ''
+}
+
+/** (Tiny ZRH) The heatmap's state: shown or not, and the day's lines ([x1, y1, x2, y2, times]) with the busiest count. */
+const heat = { on: false, lines: [], most: 0, timer: undefined }
+async function loadHeat() {
+	clearTimeout(heat.timer)
+	if (!heat.on) return
+	try {
+		const j = await (await fetch('/api/heat', { cache: 'no-store' })).json()
+		heat.lines = j.lines ?? []
+		heat.most = j.most ?? 0
+		$('heat-n').textContent = heat.lines.length ? `${heat.most}× most` : 'nothing yet today'
+		baseDrawn = undefined
+	} catch {}
+	heat.timer = setTimeout(loadHeat, 60_000)
+}
+const HEAT = [
+	[44, 123, 182],
+	[171, 217, 233],
+	[255, 255, 191],
+	[253, 174, 97],
+	[215, 25, 28],
+]
+/** A colour along HEAT for 0..1. */
+function heatColour(f, a) {
+	const x = Math.max(0, Math.min(1, f)) * (HEAT.length - 1)
+	const i = Math.min(HEAT.length - 2, Math.floor(x))
+	const t = x - i
+	const c = HEAT[i].map((v, k) => Math.round(v + (HEAT[i + 1][k] - v) * t))
+	return `rgba(${c[0]},${c[1]},${c[2]},${a})`
+}
+/** Draws the heatmap's lines in view `v` onto `ctx`: quiet ones thin and blue, the busiest wide and red. */
+function drawHeat(ctx, v) {
+	const k = dpr
+	ctx.save()
+	ctx.lineCap = 'round'
+	ctx.globalCompositeOperation = 'source-over'
+	const w = Math.max(2, Math.min(9, v.scale * 14)) * k
+	const lines = [...heat.lines].reverse()
+	for (const pass of [0, 1]) {
+		for (const [x1, y1, x2, y2, n] of lines) {
+			// By the square root, so that the quiet lines still show beside the busiest.
+			const f = Math.sqrt(n / Math.max(1, heat.most))
+			const [a, b] = [v.project(x1, y1), v.project(x2, y2)]
+			ctx.beginPath()
+			ctx.moveTo(a[0] * k, a[1] * k)
+			ctx.lineTo(b[0] * k, b[1] * k)
+			if (pass === 0) {
+				ctx.strokeStyle = heatColour(f, 0.22)
+				ctx.lineWidth = w * (1.8 + 1.6 * f)
+			} else {
+				ctx.strokeStyle = heatColour(f, 0.9)
+				ctx.lineWidth = w * (0.45 + 0.75 * f)
+			}
+			ctx.stroke()
+		}
+	}
+	ctx.restore()
 }
 
 /** The baked tiles: their manifest (tools/bake), which exist, and the layer that draws them (tiles.js). */
@@ -1521,6 +1580,15 @@ $('more').onclick = (e) => {
 	$('d-credits').scrollIntoView({ block: 'nearest' })
 }
 $('b-labels').onclick = () => $('b-labels').classList.toggle('on', (labels = !labels))
+// (Tiny ZRH) The heatmap: which taxiways and runways moving aircraft were heard on today (World.heatmap), asked for
+// while it shows, once a minute, and laid over the map from blue (once) to red (the busiest line).
+$('b-heat').onclick = () => {
+	heat.on = !heat.on
+	$('b-heat').classList.toggle('on', heat.on)
+	$('heat-key').hidden = !heat.on
+	if (heat.on) loadHeat()
+	baseDrawn = undefined
+}
 $('b-flip').onclick = () => {
 	fly = easing = glide = undefined
 	view.turn(view.up + 180)

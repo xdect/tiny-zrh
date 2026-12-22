@@ -250,5 +250,5 @@ export function groundChecks(airport, graph) {
 		tr.held = true
 		stats.holds++
 	}
-	return { surface, position, protect, stats, clear, inspect, bodyAt }
+	return { surface, position, protect, stats, clear, inspect, bodyAt, segs, segEnds: (i) => [graph.nodes[segs[i].a], graph.nodes[segs[i].b]] }
 }
