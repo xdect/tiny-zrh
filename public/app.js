@@ -200,8 +200,13 @@ function resize() {
 	baseDrawn = vectorDrawn = undefined
 }
 
-/** The painted map under the tiles is kept as one picture of the whole area, at most this many device pixels a side. */
-const VECTOR_PX = 4096
+/** A phone (its screen's short side under 700 CSS px), where the page must stay well inside the browser's memory. */
+const SMALL_SCREEN = Math.min(screen.width, screen.height) < 700
+/**
+ * The painted map under the tiles is kept as one picture of the whole area, at most this many device pixels a side:
+ * 4096 is 64 MB, and on a phone, together with the tiles and the 3D layer, it made iOS close and reload the page.
+ */
+const VECTOR_PX = SMALL_SCREEN ? 2048 : 4096
 /** Whether a kept picture was painted for a different night or sun than now. */
 const stale = (d) => !d || Math.abs(d.night - night) > 0.03 || Math.hypot(d.shadow.v[0] - shadow.v[0], d.shadow.v[1] - shadow.v[1]) > 0.04
 /** Makes canvas `c` w × h CSS px, centred on the window. */
@@ -342,6 +347,15 @@ if (!bake)
 
 /** The intro shows at least this long (ms), and at most this long while pictures still load (ms). */
 const INTRO_MIN_MS = 2200
+/** Opened again within this long (ms, say after the phone closed the app in the background): the intro is not held. */
+const RETURN_MS = 60 * 60_000
+let returning = false
+try {
+	returning = Date.now() - Number(localStorage.getItem('tinyzrh.opened') ?? 0) < RETURN_MS
+	localStorage.setItem('tinyzrh.opened', String(Date.now()))
+	// Kept up to date while the page is open, so that a return after a long visit also counts.
+	setInterval(() => localStorage.setItem('tinyzrh.opened', String(Date.now())), 60_000)
+} catch {}
 const INTRO_MAX_MS = 9000
 /** How many zoom levels above the first view's tiles are loaded from the start (each twice as sharp). */
 const PRELOAD_LEVELS = 2
@@ -402,7 +416,7 @@ async function introUntilReady(first, ground) {
 	})()
 	await Promise.race([Promise.all([tilesReady, modelsReady]), deadline])
 	step('Clearing the clouds…')
-	await new Promise((r) => setTimeout(r, Math.max(0, INTRO_MIN_MS - (performance.now() - t0))))
+	if (!returning) await new Promise((r) => setTimeout(r, Math.max(0, INTRO_MIN_MS - (performance.now() - t0))))
 	baseDrawn = undefined
 	intro.classList.add('gone')
 	renderHud()

@@ -6,10 +6,14 @@ const json = async (name) => {
 	} catch {}
 }
 
+// On a phone (short side under 700 CSS px) the picture at half its size: whole, it is 54 MB once decoded, and with the
+// rest of the page iOS closed and reloaded it. It is drawn to the same ground either way (sentinel.json's extent).
+const small = Math.min(screen.width, screen.height) < 700
+
 async function satellite() {
-	for (const ext of ['webp', 'png']) {
+	for (const name of [...(small ? ['sentinel-s.webp'] : []), 'sentinel.webp', 'sentinel.png']) {
 		const img = new Image()
-		img.src = '/ground/sentinel.' + ext
+		img.src = '/ground/' + name
 		try {
 			await img.decode()
 			return img

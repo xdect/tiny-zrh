@@ -20,7 +20,8 @@ const FETCHES = 6
  */
 const CAP_MB = 400
 const CAP_FOR_PX = 1728 * 1117 * 4
-const CAP_MIN_MB = 128
+// On a phone (short side under 700 CSS px) half as much: iOS closes and reloads a page that holds too much.
+const CAP_MIN_MB = Math.min(screen.width, screen.height) < 700 ? 64 : 128
 /** The night's tint over the tiles, as basemap.js lays it over the painted map: this colour at 0.72 × night. */
 const NIGHT = [10 / 255, 17 / 255, 40 / 255]
 
